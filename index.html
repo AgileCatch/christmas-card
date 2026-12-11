@@ -44,6 +44,8 @@
   .ps{color:var(--green)} .ps .path{color:var(--blue)}
   .out{color:var(--text)} .ok{color:var(--green)} .cm{color:var(--dim)} .err{color:var(--red)} .gold{color:var(--gold)}
   .msg{color:var(--bright);font-size:15px}
+  .opt{color:var(--dim);cursor:pointer;padding:3px 0}
+  .opt.on{color:var(--green);font-weight:700}
   .cur{display:inline-block;width:.6em;height:1.1em;background:var(--green);vertical-align:-.2em;animation:blink 1s steps(1) infinite}
   @keyframes blink{50%{opacity:0}}
 
@@ -462,21 +464,50 @@ async function openLetter() {
   const lines = DATA.msg.split('\n').length;
   line(body, 'out', '[main 1225a] Merry Christmas ♡');
   line(body, 'ok', ` 1 file changed, ${lines} insertion${lines > 1 ? 's' : ''}(+)`);
-  const end = line(body, 'ps');
-  const p = document.createElement('span'); p.className = 'path'; p.textContent = '~/christmas';
-  const cur = document.createElement('span'); cur.className = 'cur';
-  end.append(p, ' $ ', cur);
+  await wait(500);
+  await typeCmd(body, './whats-next.sh', '~/christmas');
+  showMenu(body);
+}
 
-  const row = document.createElement('div'); row.className = 'btns';
-  const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.onclick = fn; row.appendChild(b); };
-  mk('🎄 트리 다시 보기', '', () => {
+// 편지를 다 읽으면 나오는 터미널식 선택 메뉴 (↑↓ 이동, Enter 선택, 탭해도 됨)
+const MENU = [
+  ['✎  나도 편지 쓰러 가기', () => { location.href = location.pathname; }],
+  ['🎄 트리 다시 보기', () => {
     $('#letter').classList.remove('show');
     state = 'done';
     hint('<span class="p">$</span> <b>별</b>을 누르면 편지가 다시 열려요');
+  }],
+  ['↻  처음부터 다시 보기', () => location.reload()],
+];
+function showMenu(body) {
+  line(body, 'gold', '? 다음으로 무엇을 할까요?');
+  line(body, 'cm', '  (↑↓ 이동 · Enter 선택 · 눌러도 돼요)');
+  let sel = 0;
+  const items = MENU.map(([label], i) => {
+    const d = line(body, 'opt');
+    d.onmouseenter = () => { sel = i; paint(); };
+    d.onclick = () => { sel = i; choose(); };
+    d.dataset.label = label;
+    return d;
   });
-  mk('↻ 처음부터', '', () => location.reload());
-  mk('✎ 나도 편지 쓰기', 'primary', () => { location.href = location.pathname; });
-  body.appendChild(row);
+  function paint() {
+    items.forEach((d, i) => {
+      d.textContent = (i === sel ? '❯ ' : '  ') + d.dataset.label;
+      d.classList.toggle('on', i === sel);
+    });
+  }
+  function choose() {
+    const [label, fn] = MENU[sel];
+    line(body, 'ok', '✔ ' + label.replace(/^\S+\s+/, ''));
+    fn();
+  }
+  addEventListener('keydown', e => {
+    if (state !== 'letter') return;
+    if (e.key === 'ArrowDown') { sel = (sel + 1) % items.length; paint(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = (sel + items.length - 1) % items.length; paint(); e.preventDefault(); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(); }
+  });
+  paint();
   body.scrollTop = body.scrollHeight;
 }
 
