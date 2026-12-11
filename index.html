@@ -329,9 +329,21 @@ function showCompose() {
     return base + '?z=' + await encZ(o);
   }
   $('#bPreview').onclick = async () => { const url = await makeLink(); if (url) location.href = url; };
+  // 긴 편지 링크를 is.gd 단축 주소로 바꾼다. 실패하면 원래 긴 링크를 그대로 쓴다.
+  async function shorten(long) {
+    try {
+      const ctl = new AbortController(); setTimeout(() => ctl.abort(), 5000);
+      const r = await fetch('https://is.gd/create.php?format=json&url=' + encodeURIComponent(long), { signal: ctl.signal });
+      const j = await r.json();
+      return j.shorturl || long;
+    } catch (e) { return long; }
+  }
   $('#bLink').onclick = async () => {
-    const url = await makeLink();
-    if (!url) return;
+    const long = await makeLink();
+    if (!long) return;
+    const wait1 = line(out, 'out', '$ shorten letter.url ...');
+    const url = await shorten(long);
+    wait1.remove();
     line(out, 'ok', '✔ 링크가 만들어졌어요. 카톡이나 DM으로 보내주세요!');
     const box = document.createElement('div'); box.className = 'link'; box.textContent = url;
     out.appendChild(box);
