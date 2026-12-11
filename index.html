@@ -265,6 +265,7 @@ const SND = (() => {
       src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 2200; g.gain.value = 0.5;
       src.connect(lp); lp.connect(g); g.connect(master); src.start(t);
     },
+    doorbell() { if (ok()) { bell(659.25, ac.currentTime, 0.18, 1.4); bell(523.25, ac.currentTime + 0.45, 0.18, 1.8); } },
     tick(soft) { if (ok()) tone(1700 + Math.random() * 500, ac.currentTime, 0.025, soft ? 0.015 : 0.03, 'square'); },
     blip() { if (ok()) tone(880, ac.currentTime, 0.06, 0.05, 'square'); },
     open() {
@@ -378,7 +379,17 @@ const ENVELOPE = [
 async function showBoot() {
   const box = $('#boot'), body = $('#bootBody');
   box.classList.remove('hidden');
-  await wait(400);
+  await wait(300);
+  // 0) 띵동! 탭하면 초인종 소리와 함께 시작 (휴대폰은 이 탭이 있어야 소리가 남)
+  const bell = line(body, 'gold', '🔔 띵동! 누가 찾아왔어요 · 탭해서 문 열기 ');
+  const c0 = document.createElement('span'); c0.className = 'cur'; bell.appendChild(c0);
+  await new Promise(res => {
+    const go = () => { removeEventListener('pointerdown', go); removeEventListener('keydown', go); res(); };
+    addEventListener('pointerdown', go); addEventListener('keydown', go);
+  });
+  SND.unlock(); SND.doorbell();
+  bell.remove();
+  await wait(700);
   // 1) 도착 문구 → 2) 편지봉투 아스키 → 3) 탭해서 열기
   await typeText(line(body, 'ok'), `📦 ${DATA.to}님에게 편지가 도착했어요!` + (DATA.from ? ` (from ${DATA.from})` : ''), 40);
   await wait(300);
@@ -450,9 +461,13 @@ function layout() {
   const stage = Math.min(W, H * 0.62);
   CW = stage / 60; CH = CW * 1.6;
   ROWS = Math.floor(H / CH); COLS = Math.ceil(W / CW);
-  TH = Math.min(38, Math.floor(ROWS * 0.55));
-  // 아래 안내 박스(3줄, 약 125px)와 MERRY CHRISTMAS 글자가 겹치지 않게 트리를 올린다
-  TY = Math.min(Math.round(ROWS * 0.52 - TH * 0.5), Math.floor((H - 125) / CH) - TH - 6);
+  // 위 제목(95px)+별(7줄)과 아래 기둥·바닥·MERRY(6줄)+안내 박스(3줄, 125px) 사이에 트리가 들어가도록 높이 제한
+  const fit = Math.floor((H - 95 - 125) / CH) - 13;
+  TH = Math.max(20, Math.min(38, Math.floor(ROWS * 0.55), fit));
+  // 아래 안내 박스와 MERRY CHRISTMAS가 겹치지 않게 올리되,
+  // 위쪽 제목(// our_little_christmas.js, 약 95px)과 떠 있는 별이 겹치지 않는 선까지만
+  const topMin = Math.ceil(95 / CH) + 7;
+  TY = Math.max(topMin, Math.min(Math.round(ROWS * 0.52 - TH * 0.5), Math.floor((H - 125) / CH) - TH - 6));
   HW = TH * 0.6;
   FLOOR = TY + TH + 3;
   ctx.font = `bold ${CH * 0.9}px Menlo, Consolas, "DejaVu Sans Mono", monospace`;
