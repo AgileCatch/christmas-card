@@ -328,11 +328,20 @@ const ENVELOPE = [
 async function showBoot() {
   const box = $('#boot'), body = $('#bootBody');
   box.classList.remove('hidden');
-  await wait(400);
-  await typeCmd(body, 'ssh santa@north.pole');
-  line(body, 'out', 'Connecting to north.pole ... done');
+  // 휴대폰은 한 번 터치해야 소리를 낼 수 있어서, 먼저 탭을 받고 시작한다
+  const start = line(body, 'gold', '> 화면을 탭해서 선물 받기 ');
+  const c0 = document.createElement('span'); c0.className = 'cur'; start.appendChild(c0);
+  await new Promise(res => {
+    const go = () => { removeEventListener('pointerdown', go); removeEventListener('keydown', go); res(); };
+    addEventListener('pointerdown', go); addEventListener('keydown', go);
+  });
+  SND.unlock();
+  start.remove();
   await wait(300);
-  line(body, 'ok', `📦 ${DATA.to}님에게 새 선물이 도착했어요` + (DATA.from ? ` (from ${DATA.from})` : ''));
+  await typeCmd(body, 'ssh santa@north.pole');
+  await typeText(line(body, 'out'), 'Connecting to north.pole ... done', 30);
+  await wait(300);
+  await typeText(line(body, 'ok'), `📦 ${DATA.to}님에게 새 선물이 도착했어요` + (DATA.from ? ` (from ${DATA.from})` : ''), 60);
   await wait(500);
   await typeCmd(body, 'unzip christmas_gift.zip');
   line(body, 'out', '  inflating: tree.ascii'); await wait(180);
