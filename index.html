@@ -80,6 +80,22 @@
   /* 부팅·편지 화면 전환 */
   #boot{background:rgba(11,14,19,.96);transition:opacity .7s}
   #boot.gone{opacity:0;pointer-events:none}
+  .lock{position:absolute;top:22vh;left:0;right:0;text-align:center;color:var(--bright);transition:opacity .3s}
+  .lock .ld{font-size:15px;color:var(--dim)}
+  .lock .lt{font:300 72px/1.1 "JetBrains Mono",Menlo,monospace;letter-spacing:-2px}
+  .noti{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:50%;width:min(92vw,380px);display:flex;gap:12px;align-items:flex-start;
+    padding:12px 14px;border-radius:18px;background:rgba(32,37,46,.92);border:1px solid var(--line);backdrop-filter:blur(12px);
+    box-shadow:0 10px 30px rgba(0,0,0,.45);color:var(--bright);cursor:pointer;
+    transform:translate(-50%,-160%);transition:transform .55s cubic-bezier(.2,.9,.3,1.15),opacity .3s}
+  .noti.show{transform:translate(-50%,0)}
+  .noti.out{transform:translate(-50%,-160%);opacity:0}
+  .lock.out{opacity:0}
+  .noti .ico{width:38px;height:38px;flex:none;border-radius:9px;background:#b62324;display:grid;place-items:center;font-size:22px}
+  .noti .nt{flex:1;min-width:0}
+  .noti .nh{display:flex;justify-content:space-between;font-size:12px;color:var(--dim)}
+  .noti .nh b{color:var(--bright);font-weight:700}
+  .noti .nb{font-size:15px;font-weight:700;margin-top:2px;word-break:keep-all}
+  .noti .ns{font-size:12px;color:var(--dim);margin-top:2px}
   #letter{background:rgba(5,7,10,.6);opacity:0;pointer-events:none;transition:opacity .5s}
   #letter.show{opacity:1;pointer-events:auto}
   #letter .term{transform:translateY(16px);transition:transform .6s cubic-bezier(.2,.9,.25,1)}
@@ -117,7 +133,7 @@
 <!-- 2) 받는 사람 첫 화면 -->
 <div class="screen hidden" id="boot">
   <div class="term">
-    <div class="bar"><i></i><i></i><i></i><span>gift — ssh</span></div>
+    <div class="bar"><i></i><i></i><i></i><span>gift — letter.txt</span></div>
     <div class="tbody" id="bootBody"></div>
   </div>
 </div>
@@ -360,45 +376,46 @@ const ENVELOPE = [
 ];
 
 async function showBoot() {
-  const box = $('#boot'), body = $('#bootBody');
+  const box = $('#boot'), body = $('#bootBody'), term = box.querySelector('.term');
   box.classList.remove('hidden');
-  // 휴대폰은 한 번 터치해야 소리를 낼 수 있어서, 먼저 탭을 받고 시작한다
-  const start = line(body, 'gold', '> 화면을 탭해서 선물 받기 ');
-  const c0 = document.createElement('span'); c0.className = 'cur'; start.appendChild(c0);
+  term.classList.add('hidden');
+
+  // 잠금화면 시계 + 위에서 내려오는 푸시 알림
+  const now = new Date(), hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
+  const lock = document.createElement('div'); lock.className = 'lock';
+  lock.innerHTML = `<div class="ld">12월 25일 크리스마스</div><div class="lt">${hh}:${mm}</div>`;
+  const noti = document.createElement('div'); noti.className = 'noti';
+  noti.innerHTML = `<div class="ico">🎅</div><div class="nt"><div class="nh"><b>Santa</b><span>지금</span></div>
+    <div class="nb"></div><div class="ns"></div></div>`;
+  noti.querySelector('.nb').textContent = `${DATA.to}님에게 편지가 도착했어요 💌`;
+  noti.querySelector('.ns').textContent = (DATA.from ? `from ${DATA.from} · ` : '') + '탭해서 열어보기';
+  box.append(lock, noti);
+  sndBtn.style.visibility = 'hidden';   // 알림과 겹치지 않게 잠깐 숨김
+  await wait(500);
+  noti.classList.add('show');
+
+  // 화면을 한 번 탭하면 (소리도 이때 켜짐) 봉투가 열린다
   await new Promise(res => {
     const go = () => { removeEventListener('pointerdown', go); removeEventListener('keydown', go); res(); };
     addEventListener('pointerdown', go); addEventListener('keydown', go);
   });
   SND.unlock();
-  start.remove();
+  noti.classList.remove('show'); noti.classList.add('out');
+  lock.classList.add('out');
   await wait(300);
-  await typeCmd(body, 'ssh santa@north.pole');
-  await typeText(line(body, 'out'), 'Connecting to north.pole ... done', 30);
-  await wait(300);
-  await typeText(line(body, 'ok'), `📦 ${DATA.to}님에게 새 선물이 도착했어요` + (DATA.from ? ` (from ${DATA.from})` : ''), 60);
-  await wait(500);
-  await typeCmd(body, 'unzip christmas_gift.zip');
-  line(body, 'out', '  inflating: tree.ascii'); await wait(180);
-  line(body, 'out', '  inflating: letter.txt'); await wait(300);
+  lock.remove(); noti.remove();
+  sndBtn.style.visibility = '';
+  term.classList.remove('hidden');
   const art = document.createElement('pre'); art.className = 'art';
+  art.textContent = ENVELOPE[0].join('\n');
   body.appendChild(art);
-  for (let i = 1; i <= ENVELOPE[0].length; i++) { art.textContent = ENVELOPE[0].slice(0, i).join('\n'); await wait(45); }
-  const h = line(body, 'gold', '> 편지봉투를 탭해서 열어보세요 ');
-  const cur = document.createElement('span'); cur.className = 'cur'; h.appendChild(cur);
-  let opening = false;
-  const go = async () => {
-    if (opening) return;
-    opening = true;
-    SND.unlock(); SND.open();
-    box.removeEventListener('click', go); removeEventListener('keydown', go);
-    h.textContent = '> opening letter.txt ...';
-    for (const f of ENVELOPE.slice(1)) { art.textContent = f.join('\n'); await wait(280); }
-    await wait(700);
-    box.classList.add('gone');
-    startTree();
-  };
-  box.addEventListener('click', go);
-  addEventListener('keydown', go);
+  const h = line(body, 'gold', '> opening letter.txt ...');
+  await wait(350);
+  SND.open();
+  for (const f of ENVELOPE.slice(1)) { art.textContent = f.join('\n'); await wait(280); }
+  await wait(400);
+  box.classList.add('gone');
+  startTree();
 }
 
 /* ════════════ 3) ASCII 트리 ════════════ */
