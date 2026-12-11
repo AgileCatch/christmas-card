@@ -486,6 +486,7 @@ async function placeStar() {
   await wait(900);
   lightsOn = performance.now() / 1000;
   navigator.vibrate?.([20, 40, 20]);
+  SND.music();
   hint('<span class="p">$</span> git push origin christmas <b>✔</b>');
   await wait(4800);
   openLetter();
