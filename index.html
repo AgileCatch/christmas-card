@@ -396,6 +396,20 @@ const ornaments = [];
 let state = 'idle', buildStart = 0, lightsOn = 0, starPlacedAt = 0;
 const star = { visible: false, row: 0, born: 0 };
 const snow = [];
+// 트리 흔들기: sway = 꼭대기가 옆으로 밀린 칸 수 (스프링으로 되돌아감)
+let sway = 0, swayV = 0, dragging = false;
+const burst = [];   // 세게 흔들면 트리에서 떨어지는 눈
+const swayAt = r => sway * Math.pow(1 - Math.max(0, r) / TH, 1.6);
+// 눈사람: 바닥을 탭할 때마다 한 단씩 쌓인다
+const SNOWMAN_C = 25;
+const SNOWMAN = [
+  [{ c: -3, s: '(  :  )', col: '#e6edf3' }],
+  [{ c: -3, s: '\\', col: '#a5784f' }, { c: -2, s: '( : )', col: '#e6edf3' }, { c: 3, s: '/', col: '#a5784f' }],
+  [{ c: -2, s: '(^.^)', col: '#e6edf3' }],
+  [{ c: -2, s: '_[_]_', col: '#ff7b72' }],
+];
+const snowman = [];   // 쌓인 단의 생성 시각
+let snowmanJiggle = 0;
 
 function layout() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -455,7 +469,7 @@ function hint(html) {
   hintEl.classList.remove('show');
   setTimeout(() => { if (html) { hintEl.innerHTML = html; hintEl.classList.add('show'); } }, 200);
 }
-const doneHint = () => hint('<span class="p">$</span> <b>선물</b> 톡톡 · <b>별</b> → 편지 다시 보기');
+const doneHint = () => hint('<span class="p">$</span> 트리 <b>쓱쓱</b> · 바닥 톡톡 <b>⛄</b> · <b>별</b> → 편지');
 const decorateHint = () => hint(`<span class="p">$</span> 트리를 톡톡 눌러 장식을 달아주세요 <b>[${Math.min(ornaments.length, NEED)}/${NEED}]</b>`);
 
 async function startTree() {
@@ -479,6 +493,13 @@ function onTap(x, y) {
   const now = performance.now() / 1000;
   const gi = GIFTS.findIndex(g => c >= g.c - 1 && c <= g.c + g.lines[0].length && r >= FLOOR - g.lines.length - 3 && r <= FLOOR);
   if (gi >= 0) { bounce[gi] = now; SND.boing(); navigator.vibrate?.(15); return; }
+  // 트리 맨 아랫단과 겹치지 않게: 기둥 줄부터 바닥까지, 또는 눈사람 근처
+  if ((r >= FLOOR - 3 && r <= FLOOR + 1 && Math.abs(c) > 3) || (Math.abs(c - SNOWMAN_C) <= 4 && r >= FLOOR - 6 && r <= FLOOR + 1)) {
+    if (snowman.length < SNOWMAN.length) { snowman.push(now); SND.ding(snowman.length + 2); }
+    else { snowmanJiggle = now; SND.boing(); }
+    navigator.vibrate?.(12);
+    return;
+  }
   if (state === 'done' || ornaments.length >= 40) return;
   // 탭한 칸 주변에서 트리 칸 찾기
   let cell = null;
@@ -516,12 +537,37 @@ async function placeStar() {
 
 // 입력
 let down = null;
-cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
+const canSway = () => ['decorate', 'star', 'finale', 'done'].includes(state);
+cv.addEventListener('pointerdown', e => {
+  down = { x: e.clientX, y: e.clientY, lx: e.clientX, max: 0 };
+  cv.setPointerCapture?.(e.pointerId);
+});
+cv.addEventListener('pointermove', e => {
+  if (!down || !canSway()) return;
+  const dx = e.clientX - down.x;
+  if (!dragging && Math.abs(dx) < 10) return;
+  dragging = true;
+  const target = Math.max(-7, Math.min(7, dx / CW * 0.35));
+  swayV = (target - sway) * 30; sway = target;
+  down.max = Math.max(down.max, Math.abs(dx));
+});
 cv.addEventListener('pointerup', e => {
   SND.unlock();
-  if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) onTap(e.clientX, e.clientY);
-  down = null;
+  if (dragging) {
+    // 세게 흔들면 트리에 쌓인 눈이 우수수
+    if (down && down.max > W * 0.3) shakeSnow();
+  } else if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) onTap(e.clientX, e.clientY);
+  down = null; dragging = false;
 });
+function shakeSnow() {
+  for (let i = 0; i < 46; i++) {
+    const r = Math.floor(Math.random() * TH);
+    burst.push({ c: (Math.random() * 2 - 1) * rowHW[r], r: TY + r, v: 4 + Math.random() * 7, vc: (Math.random() - 0.5) * 2 + sway * 0.4,
+                 ch: '.*+\'·'[Math.floor(Math.random() * 5)] });
+  }
+  SND.chime();
+  navigator.vibrate?.([10, 30, 10]);
+}
 addEventListener('resize', layout);
 
 // 렌더 루프
@@ -530,6 +576,7 @@ let last = performance.now() / 1000;
 function frame() {
   const now = performance.now() / 1000, dt = Math.min(now - last, 0.05); last = now;
   ctx.clearRect(0, 0, W, H);
+  if (!dragging) { swayV += (-40 * sway - 3.2 * swayV) * dt; sway += swayV * dt; }
 
   if (state !== 'idle') {
     const t = now - buildStart;
@@ -537,8 +584,9 @@ function frame() {
     // 트리 (0/1이 깜빡이다가 컴파일되듯 나타남)
     for (const cell of tree) {
       if (t < cell.reveal - 0.22) continue;
-      if (t < cell.reveal) put(cell.c, TY + cell.r, Math.random() < 0.5 ? '0' : '1', '#7ee787', 6);
-      else put(cell.c, TY + cell.r, cell.ch, cell.col);
+      const sc = cell.c + swayAt(cell.r);
+      if (t < cell.reveal) put(sc, TY + cell.r, Math.random() < 0.5 ? '0' : '1', '#7ee787', 6);
+      else put(sc, TY + cell.r, cell.ch, cell.col);
     }
 
     if (t > 1.7) {
@@ -553,6 +601,14 @@ function frame() {
           if (s.length === 5) put(g.c + 2, r, s[2], '#e3b341');
         });
       });
+      // 눈사람 (위에서 톡 떨어져 쌓임, 다 쌓은 뒤 누르면 통통)
+      const jig = snowmanJiggle ? Math.max(0, 1 - (now - snowmanJiggle) / 0.8) : 0;
+      snowman.forEach((born, i) => {
+        const p = Math.min(1, (now - born) / 0.35);
+        const drop = (1 - p) * (1 - p) * 4;
+        const wob = jig * Math.sin((now - snowmanJiggle) * 22) * 0.5 * (i + 1) / SNOWMAN.length;
+        for (const part of SNOWMAN[i]) putStr(SNOWMAN_C + part.c + wob, FLOOR - 1 - i - drop, part.s, part.col, part.col === '#e6edf3' ? 6 : 0);
+      });
     }
 
     // 회전하는 나선 전구 (앞면만 보임)
@@ -563,7 +619,7 @@ function frame() {
         const k = i / (N - 1), r = Math.round(1 + k * (TH - 2));
         const a = k * Math.PI * 2 * 3.5 - now * 0.9;
         if (Math.cos(a) < 0) continue;
-        const c = Math.round(Math.sin(a) * rowHW[r] * 0.92);
+        const c = Math.round(Math.sin(a) * rowHW[r] * 0.92) + swayAt(r);
         const tw = 0.55 + 0.45 * Math.sin(now * 3 + i * 1.7);
         ctx.globalAlpha = 0.5 + 0.5 * tw;
         put(c, TY + r, 'o', LIGHT_COLORS[i % LIGHT_COLORS.length], 12 * tw);
@@ -575,7 +631,8 @@ function frame() {
     for (const o of ornaments) {
       const age = now - o.born;
       const ch = age < 0.12 ? '.' : age < 0.28 ? 'o' : o.ch;
-      put(o.c, TY + o.r, ch, o.col, lightsOn ? 10 : 6);
+      const dangle = Math.max(-1.2, Math.min(1.2, -swayV * 0.03));
+      put(o.c + swayAt(o.r) + dangle, TY + o.r, ch, o.col, lightsOn ? 10 : 6);
     }
 
     // 별
@@ -591,8 +648,16 @@ function frame() {
       STAR.forEach((s, i) => [...s].forEach((ch, j) => {
         if (hash(i, j) > show) return;
         const center = i === 1 && j === 2;
-        put(j - 2, Math.round(star.row) + i - 1, center && blink ? '+' : ch, center ? '#fff6d5' : '#e3b341', glow);
+        put(j - 2 + (starPlacedAt ? sway : 0), Math.round(star.row) + i - 1, center && blink ? '+' : ch, center ? '#fff6d5' : '#e3b341', glow);
       }));
+    }
+
+    // 흔들어서 떨어지는 눈
+    for (let i = burst.length - 1; i >= 0; i--) {
+      const f = burst[i];
+      f.r += f.v * dt; f.c += f.vc * dt; f.v += 6 * dt;
+      if (f.r > FLOOR) { burst.splice(i, 1); continue; }
+      put(f.c, f.r, f.ch, '#e6edf3', 4);
     }
 
     // 눈 + 인사말
