@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>our_little_christmas.js</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Nanum+Gothic+Coding:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0e13; --panel:#0d1117; --line:#30363d; --text:#c9d1d9; --dim:#8b949e; --bright:#e6edf3;
+    --green:#7ee787; --green2:#3fb950; --red:#ff7b72; --gold:#e3b341; --blue:#79c0ff; --pink:#ff9bce;
+    --mono:'JetBrains Mono','Nanum Gothic Coding',Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--mono);overflow:hidden}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .scan{position:fixed;inset:0;pointer-events:none;z-index:9;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px)}
+  .vignette{position:fixed;inset:0;pointer-events:none;z-index:8;background:radial-gradient(ellipse at 50% 45%,transparent 50%,rgba(0,0,0,.7) 100%)}
+  .hidden{display:none!important}
+
+  /* 상단 HUD / 하단 안내 */
+  .hud{position:fixed;top:calc(env(safe-area-inset-top) + 22px);left:0;right:0;text-align:center;font-size:13px;color:var(--dim);
+    pointer-events:none;opacity:0;transition:opacity 1s}
+  .hud.show{opacity:1}
+  .hud b{color:var(--green);font-weight:700}
+  .hint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);
+    font-size:13px;color:var(--bright);background:rgba(13,17,23,.88);border:1px solid var(--line);border-radius:8px;
+    padding:9px 14px;white-space:nowrap;opacity:0;transition:opacity .4s;pointer-events:none}
+  .hint.show{opacity:1}
+  .hint .p{color:var(--green)} .hint b{color:var(--gold)}
+
+  /* 터미널 창 공통 */
+  .screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:18px;z-index:5}
+  .term{width:min(94vw,540px);max-height:88vh;display:flex;flex-direction:column;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(126,231,135,.04)}
+  .bar{display:flex;align-items:center;gap:7px;padding:10px 12px;border-bottom:1px solid var(--line);flex-shrink:0}
+  .bar i{width:11px;height:11px;border-radius:50%;display:block}
+  .bar i:nth-child(1){background:#ff5f56}.bar i:nth-child(2){background:#ffbd2e}.bar i:nth-child(3){background:#27c93f}
+  .bar span{flex:1;text-align:center;font-size:12px;color:var(--dim);margin-right:40px}
+  .tbody{padding:16px 18px 18px;overflow:auto;font-size:14px;line-height:1.7}
+  .ln{white-space:pre-wrap;word-break:break-all;min-height:1.7em}
+  .ps{color:var(--green)} .ps .path{color:var(--blue)}
+  .out{color:var(--text)} .ok{color:var(--green)} .cm{color:var(--dim)} .err{color:var(--red)} .gold{color:var(--gold)}
+  .msg{color:var(--bright);font-size:15px}
+  .cur{display:inline-block;width:.6em;height:1.1em;background:var(--green);vertical-align:-.2em;animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  /* 작성 화면 */
+  .field{display:flex;align-items:baseline;gap:8px;margin-top:6px}
+  .field label{color:var(--green);white-space:nowrap}
+  .field label em{font-style:normal;color:var(--dim)}
+  input,textarea{font:inherit;font-size:16px;color:var(--bright);background:transparent;border:none;outline:none;caret-color:var(--green)}
+  .field input{flex:1;min-width:0;border-bottom:1px dashed var(--line);padding:2px 0}
+  .field input:focus,textarea:focus{border-color:var(--green)}
+  textarea{display:block;width:100%;margin-top:8px;min-height:150px;resize:vertical;border:1px dashed var(--line);border-radius:6px;padding:10px;line-height:1.6}
+  .count{text-align:right;font-size:12px;color:var(--dim);margin-top:4px}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .btn{font:inherit;font-size:13px;color:var(--text);background:#161b22;border:1px solid var(--line);border-radius:6px;padding:8px 13px;cursor:pointer}
+  .btn:hover{border-color:var(--dim)}
+  .btn.primary{background:#238636;border-color:#2ea043;color:#fff}
+  .link{margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#010409;color:var(--blue);font-size:12px;word-break:break-all}
+
+  /* 부팅·편지 화면 전환 */
+  #boot{background:rgba(11,14,19,.96);transition:opacity .7s}
+  #boot.gone{opacity:0;pointer-events:none}
+  #letter{background:rgba(5,7,10,.6);opacity:0;pointer-events:none;transition:opacity .5s}
+  #letter.show{opacity:1;pointer-events:auto}
+  #letter .term{transform:translateY(16px);transition:transform .6s cubic-bezier(.2,.9,.25,1)}
+  #letter.show .term{transform:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="hud" id="hud"><b>// our_little_christmas.js</b><br>rendered in ascii · 2026-12-25</div>
+<div class="hint" id="hint"></div>
+
+<!-- 1) 편지 작성 화면 (링크에 편지가 없을 때) -->
+<div class="screen hidden" id="compose">
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i><span>new-letter.sh — zsh</span></div>
+    <div class="tbody">
+      <div class="ln ps"><span class="path">~/christmas</span> $ <span class="out">./new-letter.sh</span></div>
+      <div class="ln cm"># 크리스마스 편지를 만들면 공유 링크가 생겨요</div>
+      <div class="field"><label>? to <em>›</em></label><input id="fTo" maxlength="20" placeholder="받는 사람" autocomplete="off"></div>
+      <div class="field"><label>? from <em>›</em></label><input id="fFrom" maxlength="20" placeholder="보내는 사람" autocomplete="off"></div>
+      <div class="field"><label>? message <em>›</em></label></div>
+      <textarea id="fMsg" maxlength="500" placeholder="여기에 편지를 써주세요"></textarea>
+      <div class="count"><span id="fCount">0</span>/500</div>
+      <div class="btns">
+        <button class="btn" id="bPreview">▶ 미리보기</button>
+        <button class="btn primary" id="bLink">⎘ 링크 만들기</button>
+      </div>
+      <div id="fOut"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 2) 받는 사람 첫 화면 -->
+<div class="screen hidden" id="boot">
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i><span>gift — ssh</span></div>
+    <div class="tbody" id="bootBody"></div>
+  </div>
+</div>
+
+<!-- 3) 편지 -->
+<div class="screen" id="letter">
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i><span>letter.txt — zsh</span></div>
+    <div class="tbody" id="letterBody"></div>
+  </div>
+</div>
+
+<div class="scan"></div>
+<div class="vignette"></div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// ── 편지 내용은 링크(?d=...) 안에 담긴다. 서버 없이 링크만으로 전달.
+const enc = obj => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(obj))))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const dec = s => JSON.parse(new TextDecoder().decode(
+  Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+
+let DATA = null;
+const dParam = new URLSearchParams(location.search).get('d');
+if (dParam) { try { DATA = dec(dParam); } catch (e) { DATA = null; } }
+
+// ── 터미널 출력 도우미
+function line(parent, cls, text = '') {
+  const d = document.createElement('div');
+  d.className = 'ln ' + cls;
+  d.textContent = text;
+  parent.appendChild(d);
+  parent.scrollTop = parent.scrollHeight;
+  return d;
+}
+async function typeCmd(parent, cmd, path = '~') {
+  const d = line(parent, 'ps');
+  const p = document.createElement('span'); p.className = 'path'; p.textContent = path;
+  const t = document.createElement('span'); t.className = 'out';
+  d.append(p, ' $ ', t);
+  for (const ch of cmd) { t.textContent += ch; await wait(28 + Math.random() * 40); }
+  await wait(250);
+}
+async function typeText(el, text, speed) {
+  const cur = document.createElement('span'); cur.className = 'cur';
+  const node = document.createTextNode('');
+  el.append(node, cur);
+  for (const ch of text) {
+    node.data += ch;
+    el.parentNode.scrollTop = el.parentNode.scrollHeight;
+    await wait(ch === '\n' ? speed * 6 : speed);
+  }
+  cur.remove();
+}
+
+/* ════════════ 1) 작성 화면 ════════════ */
+function showCompose() {
+  $('#compose').classList.remove('hidden');
+  const to = $('#fTo'), from = $('#fFrom'), msg = $('#fMsg'), out = $('#fOut');
+  msg.addEventListener('input', () => { $('#fCount').textContent = msg.value.length; });
+  to.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); from.focus(); } });
+  from.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); msg.focus(); } });
+
+  function makeLink() {
+    out.innerHTML = '';
+    if (!to.value.trim() || !msg.value.trim()) {
+      line(out, 'err', '✖ error: 받는 사람과 편지 내용은 꼭 적어주세요');
+      return null;
+    }
+    const d = enc({ to: to.value.trim(), from: from.value.trim(), msg: msg.value.trim() });
+    return location.origin + location.pathname + '?d=' + d;
+  }
+  $('#bPreview').onclick = () => { const url = makeLink(); if (url) location.href = url; };
+  $('#bLink').onclick = async () => {
+    const url = makeLink();
+    if (!url) return;
+    line(out, 'ok', '✔ 링크가 만들어졌어요. 카톡이나 DM으로 보내주세요!');
+    const box = document.createElement('div'); box.className = 'link'; box.textContent = url;
+    out.appendChild(box);
+    const row = document.createElement('div'); row.className = 'btns';
+    const copy = document.createElement('button'); copy.className = 'btn'; copy.textContent = '⧉ 복사하기';
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(url); copy.textContent = '✔ 복사됨'; }
+      catch (e) { getSelection().selectAllChildren(box); copy.textContent = '길게 눌러 복사하세요'; }
+    };
+    row.appendChild(copy);
+    out.appendChild(row);
+  };
+  to.focus();
+}
+
+/* ════════════ 2) 받는 사람: 부팅 화면 ════════════ */
+async function showBoot() {
+  const box = $('#boot'), body = $('#bootBody');
+  box.classList.remove('hidden');
+  await wait(400);
+  await typeCmd(body, 'ssh santa@north.pole');
+  line(body, 'out', 'Connecting to north.pole ... done');
+  await wait(300);
+  line(body, 'ok', `📦 ${DATA.to}님에게 새 선물이 도착했어요` + (DATA.from ? ` (from ${DATA.from})` : ''));
+  await wait(500);
+  await typeCmd(body, 'unzip christmas_gift.zip');
+  line(body, 'out', '  inflating: tree.ascii'); await wait(180);
+  line(body, 'out', '  inflating: letter.txt'); await wait(300);
+  const h = line(body, 'gold', '> 화면을 탭해서 열어보세요 ');
+  const cur = document.createElement('span'); cur.className = 'cur'; h.appendChild(cur);
+  const go = () => {
+    box.removeEventListener('click', go); removeEventListener('keydown', go);
+    box.classList.add('gone');
+    startTree();
+  };
+  box.addEventListener('click', go);
+  addEventListener('keydown', go);
+}
+
+/* ════════════ 3) ASCII 트리 ════════════ */
+const cv = $('#c'), ctx = cv.getContext('2d');
+const GREENS = ['#1a7f37', '#238636', '#2ea043', '#3fb950', '#56d364'];
+const ORN = [['@', '#ff7b72'], ['$', '#e3b341'], ['&', '#79c0ff'], ['%', '#ff9bce'], ['#', '#ffa657'], ['0', '#e6edf3']];
+const LIGHT_COLORS = ['#ffd866', '#ff7b72', '#7ee787', '#79c0ff', '#ffd866', '#ff9bce'];
+const NEED = 6;
+const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+let W, H, CW, CH, ROWS, COLS, TY, TH, HW, FLOOR;
+let tree = [], treeMap = new Map(), rowHW = [];
+const ornaments = [];
+let state = 'idle', buildStart = 0, lightsOn = 0, starPlacedAt = 0;
+const star = { visible: false, row: 0, born: 0 };
+const snow = [];
+
+function layout() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const stage = Math.min(W, H * 0.62);
+  CW = stage / 60; CH = CW * 1.6;
+  ROWS = Math.floor(H / CH); COLS = Math.ceil(W / CW);
+  TH = Math.min(38, Math.floor(ROWS * 0.55));
+  TY = Math.round(ROWS * 0.52 - TH * 0.5);
+  HW = TH * 0.6;
+  FLOOR = TY + TH + 3;
+  ctx.font = `bold ${CH * 0.9}px Menlo, Consolas, "DejaVu Sans Mono", monospace`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+  // 트리 모양: 3단으로 끊기는 원뿔
+  tree = []; treeMap.clear(); rowHW = [];
+  const tier = TH / 3;
+  for (let r = 0; r < TH; r++) {
+    const local = (r % tier) / tier;
+    const w = Math.round(HW * (0.08 + 0.92 * r / TH) * (0.6 + 0.4 * local));
+    rowHW[r] = w;
+    for (let c = -w; c <= w; c++) {
+      const h = hash(c, r);
+      let ch, col;
+      if (w === 0) { ch = '^'; col = '#7ee787'; }
+      else if (c === -w) { ch = '/'; col = '#7ee787'; }
+      else if (c === w) { ch = '\\'; col = '#7ee787'; }
+      else { ch = '^*+;:~.^*'[Math.floor(h * 9)]; col = GREENS[Math.floor(hash(r, c) * GREENS.length)]; }
+      const cell = { c, r, ch, col, reveal: 0.2 + (r / TH) * 1.4 + h * 0.35 };
+      tree.push(cell);
+      treeMap.set(c + ',' + r, cell);
+    }
+  }
+  if (!snow.length) for (let i = 0; i < 170; i++) snow.push(newFlake(true));
+}
+
+function newFlake(anywhere) {
+  return { c: (Math.random() - 0.5) * (COLS || 120), r: anywhere ? Math.random() * (ROWS || 80) : -1,
+           v: 3 + Math.random() * 6, ch: '.*+\'·'[Math.floor(Math.random() * 5)], a: 0.35 + Math.random() * 0.6 };
+}
+
+function put(c, r, ch, col, glow) {
+  if (ch === ' ') return;
+  const x = W / 2 + c * CW, y = (r + 0.5) * CH;
+  ctx.fillStyle = col;
+  if (glow) { ctx.shadowColor = col; ctx.shadowBlur = glow; }
+  ctx.fillText(ch, x, y);
+  if (glow) ctx.shadowBlur = 0;
+}
+function putStr(c0, r, s, col, glow) { [...s].forEach((ch, i) => put(c0 + i, r, ch, col, glow)); }
+
+const hintEl = $('#hint');
+function hint(html) {
+  hintEl.classList.remove('show');
+  setTimeout(() => { if (html) { hintEl.innerHTML = html; hintEl.classList.add('show'); } }, 200);
+}
+const decorateHint = () => hint(`<span class="p">$</span> 트리를 톡톡 눌러 장식을 달아주세요 <b>[${Math.min(ornaments.length, NEED)}/${NEED}]</b>`);
+
+async function startTree() {
+  buildStart = performance.now() / 1000;
+  state = 'build';
+  $('#hud').classList.add('show');
+  hint('<span class="p">$</span> compiling tree.ascii ...');
+  await wait(2200);
+  state = 'decorate';
+  decorateHint();
+}
+
+function onTap(x, y) {
+  if (!['decorate', 'star', 'done'].includes(state)) return;
+  const c = Math.round((x - W / 2) / CW), r = Math.floor(y / CH);
+  if (star.visible && Math.abs(c) <= 3 && Math.abs(r - Math.round(star.row)) <= 2) {
+    if (state === 'star') return placeStar();
+    if (state === 'done') return openLetter();
+  }
+  if (state === 'done' || ornaments.length >= 40) return;
+  // 탭한 칸 주변에서 트리 칸 찾기
+  let cell = null;
+  for (const [dc, dr] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    cell = treeMap.get((c + dc) + ',' + (r - TY + dr));
+    if (cell) break;
+  }
+  if (!cell || ornaments.some(o => o.c === cell.c && o.r === cell.r)) return;
+  const [ch, col] = ORN[ornaments.length % ORN.length];
+  ornaments.push({ c: cell.c, r: cell.r, ch, col, born: performance.now() / 1000 });
+  navigator.vibrate?.(10);
+  if (state === 'decorate') {
+    if (ornaments.length >= NEED) {
+      state = 'star';
+      star.visible = true; star.born = performance.now() / 1000;
+      hint('<span class="p">$</span> 반짝이는 <b>별</b>을 눌러 꼭대기에 달아주세요');
+    } else decorateHint();
+  }
+}
+
+async function placeStar() {
+  state = 'finale';
+  hint('');
+  starPlacedAt = performance.now() / 1000;
+  await wait(900);
+  lightsOn = performance.now() / 1000;
+  navigator.vibrate?.([20, 40, 20]);
+  hint('<span class="p">$</span> git push origin christmas <b>✔</b>');
+  await wait(4800);
+  openLetter();
+}
+
+// 입력
+let down = null;
+cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
+cv.addEventListener('pointerup', e => {
+  if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) onTap(e.clientX, e.clientY);
+  down = null;
+});
+addEventListener('resize', layout);
+
+// 렌더 루프
+const STAR = [' \\|/ ', '--*--', ' /|\\ '];
+let last = performance.now() / 1000;
+function frame() {
+  const now = performance.now() / 1000, dt = Math.min(now - last, 0.05); last = now;
+  ctx.clearRect(0, 0, W, H);
+
+  if (state !== 'idle') {
+    const t = now - buildStart;
+
+    // 트리 (0/1이 깜빡이다가 컴파일되듯 나타남)
+    for (const cell of tree) {
+      if (t < cell.reveal - 0.22) continue;
+      if (t < cell.reveal) put(cell.c, TY + cell.r, Math.random() < 0.5 ? '0' : '1', '#7ee787', 6);
+      else put(cell.c, TY + cell.r, cell.ch, cell.col);
+    }
+
+    if (t > 1.7) {
+      // 기둥, 바닥, 선물
+      for (let r = 0; r < 3; r++) putStr(-2, TY + TH + r, '|###|', '#a5784f');
+      for (let c = -28; c <= 28; c++) put(c, FLOOR, hash(c, 7) < 0.15 ? '.' : '=', '#30363d');
+      putStr(-12, FLOOR - 2, '[~+~]', '#ff7b72'); put(-10, FLOOR - 2, '+', '#e3b341');
+      putStr(-12, FLOOR - 1, '[_|_]', '#ff7b72'); put(-10, FLOOR - 1, '|', '#e3b341');
+      putStr(7, FLOOR - 2, '{=+=}', '#79c0ff'); put(9, FLOOR - 2, '+', '#e3b341');
+      putStr(7, FLOOR - 1, '{_|_}', '#79c0ff'); put(9, FLOOR - 1, '|', '#e3b341');
+      putStr(13, FLOOR - 1, '[#]', '#ff9bce');
+    }
+
+    // 회전하는 나선 전구 (앞면만 보임)
+    if (lightsOn) {
+      const N = 64, lt = now - lightsOn;
+      for (let i = 0; i < N; i++) {
+        if (lt < i * 0.03) continue;
+        const k = i / (N - 1), r = Math.round(1 + k * (TH - 2));
+        const a = k * Math.PI * 2 * 3.5 - now * 0.9;
+        if (Math.cos(a) < 0) continue;
+        const c = Math.round(Math.sin(a) * rowHW[r] * 0.92);
+        const tw = 0.55 + 0.45 * Math.sin(now * 3 + i * 1.7);
+        ctx.globalAlpha = 0.5 + 0.5 * tw;
+        put(c, TY + r, 'o', LIGHT_COLORS[i % LIGHT_COLORS.length], 12 * tw);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // 장식
+    for (const o of ornaments) {
+      const age = now - o.born;
+      const ch = age < 0.12 ? '.' : age < 0.28 ? 'o' : o.ch;
+      put(o.c, TY + o.r, ch, o.col, lightsOn ? 10 : 6);
+    }
+
+    // 별
+    if (star.visible) {
+      const floatRow = TY - 6 + Math.sin(now * 2) * 0.6, topRow = TY - 2;
+      if (starPlacedAt) {
+        const p = Math.min(1, (now - starPlacedAt) / 0.9), e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        star.row = (TY - 6) + (topRow - (TY - 6)) * e;
+      } else star.row = floatRow;
+      const show = Math.min(1, (now - star.born) / 0.4);
+      const blink = state === 'star' && Math.floor(now * 2.5) % 2;
+      const glow = lightsOn ? 18 : 8;
+      STAR.forEach((s, i) => [...s].forEach((ch, j) => {
+        if (hash(i, j) > show) return;
+        const center = i === 1 && j === 2;
+        put(j - 2, Math.round(star.row) + i - 1, center && blink ? '+' : ch, center ? '#fff6d5' : '#e3b341', glow);
+      }));
+    }
+
+    // 눈 + 인사말
+    if (lightsOn) {
+      const st = now - lightsOn;
+      for (const f of snow) {
+        f.r += f.v * dt;
+        f.c += Math.sin(now + f.v * 3) * dt * 0.6;
+        if (f.r > ROWS) Object.assign(f, newFlake(false));
+        ctx.globalAlpha = f.a * Math.min(1, st / 2);
+        put(Math.round(f.c), Math.round(f.r), f.ch, '#c9d1d9');
+      }
+      ctx.globalAlpha = 1;
+      const msg = 'MERRY CHRISTMAS';
+      const n = Math.min(msg.length, Math.floor((st - 1.2) / 0.09));
+      if (n > 0) putStr(-Math.floor(msg.length / 2), FLOOR + 2, msg.slice(0, n), '#e3b341', 10);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ════════════ 4) 터미널 편지 ════════════ */
+let typed = false;
+async function openLetter() {
+  state = 'letter';
+  hint('');
+  $('#letter').classList.add('show');
+  if (typed) return;
+  typed = true;
+  const body = $('#letterBody');
+  await wait(500);
+  await typeCmd(body, 'cat letter.txt', '~/christmas');
+  for (const [cls, s] of [['cm', '/**'], ['cm', ` * @to    ${DATA.to}`], ['cm', ` * @from  ${DATA.from || 'anonymous'}`], ['cm', ' * @date  2026-12-25'], ['cm', ' */'], ['', '']]) {
+    line(body, cls, s); await wait(90);
+  }
+  await typeText(line(body, 'msg'), DATA.msg, 55);
+  line(body, '', '');
+  line(body, 'gold', '// With love, always ♡');
+  await wait(700);
+  await typeCmd(body, 'git commit -m "Merry Christmas ♡"', '~/christmas');
+  const lines = DATA.msg.split('\n').length;
+  line(body, 'out', '[main 1225a] Merry Christmas ♡');
+  line(body, 'ok', ` 1 file changed, ${lines} insertion${lines > 1 ? 's' : ''}(+)`);
+  const end = line(body, 'ps');
+  const p = document.createElement('span'); p.className = 'path'; p.textContent = '~/christmas';
+  const cur = document.createElement('span'); cur.className = 'cur';
+  end.append(p, ' $ ', cur);
+
+  const row = document.createElement('div'); row.className = 'btns';
+  const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.onclick = fn; row.appendChild(b); };
+  mk('🎄 트리 다시 보기', '', () => {
+    $('#letter').classList.remove('show');
+    state = 'done';
+    hint('<span class="p">$</span> <b>별</b>을 누르면 편지가 다시 열려요');
+  });
+  mk('↻ 처음부터', '', () => location.reload());
+  mk('✎ 나도 편지 쓰기', 'primary', () => { location.href = location.pathname; });
+  body.appendChild(row);
+  body.scrollTop = body.scrollHeight;
+}
+
+/* ════════════ 시작 ════════════ */
+layout();
+requestAnimationFrame(frame);
+if (DATA && DATA.to && DATA.msg) showBoot();
+else showCompose();
+</script>
+</body>
+</html>
