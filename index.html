@@ -144,9 +144,19 @@ const enc = obj => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.str
 const dec = s => JSON.parse(new TextDecoder().decode(
   Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
 
+// 새 링크(?z=)는 [to, from, msg]를 압축해서 담아 링크가 짧다. 예전 링크(?d=)도 계속 열린다.
+const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+async function encZ(o) {
+  return b64u(await pipe(new TextEncoder().encode(JSON.stringify([o.to, o.from, o.msg])), new CompressionStream('deflate-raw')));
+}
+async function decZ(s) {
+  const [to, from, msg] = JSON.parse(new TextDecoder().decode(await pipe(unb64u(s), new DecompressionStream('deflate-raw'))));
+  return { to, from, msg };
+}
+
 let DATA = null;
-const dParam = new URLSearchParams(location.search).get('d');
-if (dParam) { try { DATA = dec(dParam); } catch (e) { DATA = null; } }
 
 // ── 터미널 출력 도우미
 function line(parent, cls, text = '') {
@@ -289,18 +299,21 @@ function showCompose() {
   to.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); from.focus(); } });
   from.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); msg.focus(); } });
 
-  function makeLink() {
+  async function makeLink() {
     out.innerHTML = '';
     if (!to.value.trim() || !msg.value.trim()) {
       line(out, 'err', '✖ error: 받는 사람과 편지 내용은 꼭 적어주세요');
       return null;
     }
-    const d = enc({ to: to.value.trim(), from: from.value.trim(), msg: msg.value.trim() });
-    return location.origin + location.pathname + '?d=' + d;
+    const o = { to: to.value.trim(), from: from.value.trim(), msg: msg.value.trim() };
+    const base = location.origin + location.pathname;
+    // 압축을 못 하는 옛 브라우저는 예전 방식으로
+    if (!window.CompressionStream) return base + '?d=' + enc(o);
+    return base + '?z=' + await encZ(o);
   }
-  $('#bPreview').onclick = () => { const url = makeLink(); if (url) location.href = url; };
+  $('#bPreview').onclick = async () => { const url = await makeLink(); if (url) location.href = url; };
   $('#bLink').onclick = async () => {
-    const url = makeLink();
+    const url = await makeLink();
     if (!url) return;
     line(out, 'ok', '✔ 링크가 만들어졌어요. 카톡이나 DM으로 보내주세요!');
     const box = document.createElement('div'); box.className = 'link'; box.textContent = url;
@@ -774,8 +787,15 @@ function showMenu(body) {
 /* ════════════ 시작 ════════════ */
 layout();
 requestAnimationFrame(frame);
-if (DATA && DATA.to && DATA.msg) showBoot();
-else showCompose();
+(async () => {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.get('z')) DATA = await decZ(q.get('z'));
+    else if (q.get('d')) DATA = dec(q.get('d'));
+  } catch (e) { DATA = null; }
+  if (DATA && DATA.to && DATA.msg) showBoot();
+  else showCompose();
+})();
 </script>
 </body>
 </html>
