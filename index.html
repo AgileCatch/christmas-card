@@ -274,7 +274,7 @@ function showCompose() {
     const row = document.createElement('div'); row.className = 'btns';
     const copy = document.createElement('button'); copy.className = 'btn'; copy.textContent = '⧉ 복사하기';
     copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(url); copy.textContent = '✔ 복사됨'; }
+      try { await navigator.clipboard.writeText(url); copy.textContent = '✔ 복사가 완료됐어요!'; }
       catch (e) { getSelection().selectAllChildren(box); copy.textContent = '길게 눌러 복사하세요'; }
     };
     row.appendChild(copy);
