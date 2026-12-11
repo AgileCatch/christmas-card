@@ -29,7 +29,7 @@
   .hidden{display:none!important}
 
   /* 상단 HUD / 하단 안내 */
-  .hud{position:fixed;top:calc(env(safe-area-inset-top) + 22px);left:0;right:0;text-align:center;font-size:13px;color:var(--dim);
+  .hud{position:fixed;top:calc(env(safe-area-inset-top) + 46px);left:0;right:0;text-align:center;font-size:13px;color:var(--dim);
     pointer-events:none;opacity:0;transition:opacity 1s}
   .hud.show{opacity:1}
   .hud b{color:var(--green);font-weight:700}
@@ -37,6 +37,8 @@
     font-size:13px;color:var(--bright);background:rgba(13,17,23,.88);border:1px solid var(--line);border-radius:8px;
     padding:9px 14px;max-width:92vw;text-align:center;word-break:keep-all;opacity:0;transition:opacity .4s;pointer-events:none}
   .hint.show{opacity:1}
+  .snd{position:fixed;top:calc(env(safe-area-inset-top) + 12px);right:12px;z-index:10;font:inherit;font-size:11px;color:var(--dim);
+    background:rgba(13,17,23,.8);border:1px solid var(--line);border-radius:6px;padding:5px 9px;cursor:pointer}
   .hint .p{color:var(--green)} .hint b{color:var(--gold)}
 
   /* 터미널 창 공통 */
@@ -87,6 +89,7 @@
 
 <div class="hud" id="hud"><b>// our_little_christmas.js</b><br>rendered in ascii · 2026-12-25</div>
 <div class="hint" id="hint"></div>
+<button class="snd" id="snd">♪ sound: on</button>
 
 <!-- 1) 편지 작성 화면 (링크에 편지가 없을 때) -->
 <div class="screen hidden" id="compose">
@@ -157,7 +160,7 @@ async function typeCmd(parent, cmd, path = '~') {
   const p = document.createElement('span'); p.className = 'path'; p.textContent = path;
   const t = document.createElement('span'); t.className = 'out';
   d.append(p, ' $ ', t);
-  for (const ch of cmd) { t.textContent += ch; await wait(28 + Math.random() * 40); }
+  for (const ch of cmd) { t.textContent += ch; SND.tick(); await wait(28 + Math.random() * 40); }
   await wait(250);
 }
 async function typeText(el, text, speed) {
@@ -166,11 +169,80 @@ async function typeText(el, text, speed) {
   el.append(node, cur);
   for (const ch of text) {
     node.data += ch;
+    if (ch.trim()) SND.tick(true);
     el.parentNode.scrollTop = el.parentNode.scrollHeight;
     await wait(ch === '\n' ? speed * 6 : speed);
   }
   cur.remove();
 }
+
+/* ════════════ 소리 (파일 없이 Web Audio로 합성) ════════════ */
+const SND = (() => {
+  let ac = null, master = null, on = true, musicOn = false;
+  const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5];
+  // 징글벨 후렴 (오르골). [주파수, 박자]
+  const E = 659.25, G = 783.99, C = 523.25, D = 587.33, F = 698.46;
+  const SONG = [[E,1],[E,1],[E,2],[E,1],[E,1],[E,2],[E,1],[G,1],[C,1.5],[D,.5],[E,4],
+                [F,1],[F,1],[F,1.5],[F,.5],[F,1],[E,1],[E,1],[E,.5],[E,.5],[E,1],[D,1],[D,1],[E,1],[D,2],[G,2]];
+  function unlock() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ac = new AC(); master = ac.createGain(); master.gain.value = on ? 0.6 : 0; master.connect(ac.destination);
+    }
+    if (ac.state === 'suspended') ac.resume();
+  }
+  function tone(f, t0, dur, vol, type = 'sine') {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+  const bell = (f, t0, vol, dur = 1.2) => { tone(f, t0, dur, vol); tone(f * 2.01, t0, dur * 0.6, vol * 0.35); tone(f * 3.02, t0, dur * 0.35, vol * 0.12); };
+  const ok = () => ac && on;
+  return {
+    unlock,
+    toggle() { on = !on; if (master) master.gain.value = on ? 0.6 : 0; return on; },
+    tick(soft) { if (ok()) tone(1700 + Math.random() * 500, ac.currentTime, 0.025, soft ? 0.015 : 0.03, 'square'); },
+    blip() { if (ok()) tone(880, ac.currentTime, 0.06, 0.05, 'square'); },
+    open() {
+      if (!ok()) return;
+      const t = ac.currentTime, len = 0.45, buf = ac.createBuffer(1, ac.sampleRate * len, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+      const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+      src.buffer = buf; bp.type = 'bandpass'; bp.frequency.setValueAtTime(700, t); bp.frequency.exponentialRampToValueAtTime(3200, t + len);
+      g.gain.value = 0.25; src.connect(bp); bp.connect(g); g.connect(master); src.start(t);
+      bell(1046.5, t + 0.5, 0.12); bell(1318.5, t + 0.62, 0.12);
+    },
+    ding(i) { if (ok()) bell(PENTA[i % PENTA.length], ac.currentTime, 0.16); },
+    boing() {
+      if (!ok()) return;
+      const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(200, t); o.frequency.exponentialRampToValueAtTime(560, t + 0.12); o.frequency.exponentialRampToValueAtTime(240, t + 0.32);
+      g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+      o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.4);
+    },
+    chime() { if (ok()) [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) => bell(f, ac.currentTime + i * 0.09, 0.12, 1.6)); },
+    music() {
+      if (!ac || musicOn) return;
+      musicOn = true;
+      const beat = 0.3;
+      let t0 = ac.currentTime + 0.3;
+      const loop = () => {
+        let t = t0;
+        for (const [f, b] of SONG) { bell(f, t, 0.07, 0.9); bell(f * 2, t, 0.015, 0.4); t += b * beat; }
+        t0 = t + beat * 2;
+        setTimeout(loop, (t0 - ac.currentTime - 0.5) * 1000);
+      };
+      loop();
+    },
+  };
+})();
+const sndBtn = $('#snd');
+sndBtn.onclick = e => { e.stopPropagation(); SND.unlock(); sndBtn.textContent = SND.toggle() ? '♪ sound: on' : '♪ sound: off'; };
 
 /* ════════════ 1) 작성 화면 ════════════ */
 function showCompose() {
@@ -258,6 +330,7 @@ async function showBoot() {
   const go = async () => {
     if (opening) return;
     opening = true;
+    SND.unlock(); SND.open();
     box.removeEventListener('click', go); removeEventListener('keydown', go);
     h.textContent = '> opening letter.txt ...';
     for (const f of ENVELOPE.slice(1)) { art.textContent = f.join('\n'); await wait(280); }
@@ -377,7 +450,7 @@ function onTap(x, y) {
   }
   const now = performance.now() / 1000;
   const gi = GIFTS.findIndex(g => c >= g.c - 1 && c <= g.c + g.lines[0].length && r >= FLOOR - g.lines.length - 3 && r <= FLOOR);
-  if (gi >= 0) { bounce[gi] = now; navigator.vibrate?.(15); return; }
+  if (gi >= 0) { bounce[gi] = now; SND.boing(); navigator.vibrate?.(15); return; }
   if (state === 'done' || ornaments.length >= 40) return;
   // 탭한 칸 주변에서 트리 칸 찾기
   let cell = null;
@@ -388,6 +461,7 @@ function onTap(x, y) {
   if (!cell || ornaments.some(o => o.c === cell.c && o.r === cell.r)) return;
   const [ch, col] = ORN[ornaments.length % ORN.length];
   ornaments.push({ c: cell.c, r: cell.r, ch, col, born: performance.now() / 1000 });
+  SND.ding(ornaments.length - 1);
   navigator.vibrate?.(10);
   if (state === 'decorate') {
     if (ornaments.length >= NEED) {
@@ -402,9 +476,11 @@ async function placeStar() {
   state = 'finale';
   hint('');
   starPlacedAt = performance.now() / 1000;
+  SND.chime();
   await wait(900);
   lightsOn = performance.now() / 1000;
   navigator.vibrate?.([20, 40, 20]);
+  SND.music();
   hint('<span class="p">$</span> git push origin christmas <b>✔</b>');
   await wait(4800);
   openLetter();
@@ -414,6 +490,7 @@ async function placeStar() {
 let down = null;
 cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
 cv.addEventListener('pointerup', e => {
+  SND.unlock();
   if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) onTap(e.clientX, e.clientY);
   down = null;
 });
@@ -564,14 +641,15 @@ function showMenu(body) {
     });
   }
   function choose() {
+    SND.blip();
     const [label, fn] = MENU[sel];
     line(body, 'ok', '✔ ' + label.replace(/^\S+\s+/, ''));
     fn();
   }
   addEventListener('keydown', e => {
     if (state !== 'letter') return;
-    if (e.key === 'ArrowDown') { sel = (sel + 1) % items.length; paint(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { sel = (sel + items.length - 1) % items.length; paint(); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { sel = (sel + 1) % items.length; SND.blip(); paint(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = (sel + items.length - 1) % items.length; SND.blip(); paint(); e.preventDefault(); }
     else if (e.key === 'Enter') { e.preventDefault(); choose(); }
   });
   paint();
