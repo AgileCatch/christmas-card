@@ -34,9 +34,10 @@
   .hud.show{opacity:1}
   .hud b{color:var(--green);font-weight:700}
   .hint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);
-    font-size:13px;color:var(--bright);background:rgba(13,17,23,.88);border:1px solid var(--line);border-radius:8px;
+    font-size:min(13px,3.3vw);white-space:nowrap;color:var(--bright);background:rgba(13,17,23,.88);border:1px solid var(--line);border-radius:8px;
     padding:9px 14px;max-width:92vw;text-align:center;word-break:keep-all;opacity:0;transition:opacity .4s;pointer-events:none}
   .hint.show{opacity:1}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .snd{position:fixed;top:calc(env(safe-area-inset-top) + 12px);right:12px;z-index:10;font:inherit;font-size:11px;color:var(--dim);
     background:rgba(13,17,23,.8);border:1px solid var(--line);border-radius:6px;padding:5px 9px;cursor:pointer}
   .hint .p{color:var(--green)} .hint b{color:var(--gold)}
@@ -405,7 +406,8 @@ function layout() {
   CW = stage / 60; CH = CW * 1.6;
   ROWS = Math.floor(H / CH); COLS = Math.ceil(W / CW);
   TH = Math.min(38, Math.floor(ROWS * 0.55));
-  TY = Math.round(ROWS * 0.52 - TH * 0.5);
+  // 아래 안내 박스(약 90px)와 MERRY CHRISTMAS 글자가 겹치지 않게 트리를 올린다
+  TY = Math.min(Math.round(ROWS * 0.52 - TH * 0.5), Math.floor((H - 90) / CH) - TH - 6);
   HW = TH * 0.6;
   FLOOR = TY + TH + 3;
   ctx.font = `bold ${CH * 0.9}px Menlo, Consolas, "DejaVu Sans Mono", monospace`;
