@@ -376,42 +376,23 @@ const ENVELOPE = [
 ];
 
 async function showBoot() {
-  const box = $('#boot'), body = $('#bootBody'), term = box.querySelector('.term');
+  const box = $('#boot'), body = $('#bootBody');
   box.classList.remove('hidden');
-  term.classList.add('hidden');
-
-  // 잠금화면 시계 + 위에서 내려오는 푸시 알림
-  const now = new Date(), hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
-  const lock = document.createElement('div'); lock.className = 'lock';
-  lock.innerHTML = `<div class="ld">12월 25일 크리스마스</div><div class="lt">${hh}:${mm}</div>`;
-  const noti = document.createElement('div'); noti.className = 'noti';
-  noti.innerHTML = `<div class="ico">🎅</div><div class="nt"><div class="nh"><b>Santa</b><span>지금</span></div>
-    <div class="nb"></div><div class="ns"></div></div>`;
-  noti.querySelector('.nb').textContent = `${DATA.to}님에게 편지가 도착했어요 💌`;
-  noti.querySelector('.ns').textContent = (DATA.from ? `from ${DATA.from} · ` : '') + '탭해서 열어보기';
-  box.append(lock, noti);
-  sndBtn.style.visibility = 'hidden';   // 알림과 겹치지 않게 잠깐 숨김
-  await wait(500);
-  noti.classList.add('show');
-
-  // 화면을 한 번 탭하면 (소리도 이때 켜짐) 봉투가 열린다
+  await wait(400);
+  // 1) 도착 문구 → 2) 편지봉투 아스키 → 3) 탭해서 열기
+  await typeText(line(body, 'ok'), `📦 ${DATA.to}님에게 편지가 도착했어요!` + (DATA.from ? ` (from ${DATA.from})` : ''), 40);
+  await wait(300);
+  const art = document.createElement('pre'); art.className = 'art';
+  body.appendChild(art);
+  for (let i = 1; i <= ENVELOPE[0].length; i++) { art.textContent = ENVELOPE[0].slice(0, i).join('\n'); await wait(45); }
+  const h = line(body, 'gold', '> 편지봉투를 탭해서 열어보세요 ');
+  const cur = document.createElement('span'); cur.className = 'cur'; h.appendChild(cur);
   await new Promise(res => {
     const go = () => { removeEventListener('pointerdown', go); removeEventListener('keydown', go); res(); };
     addEventListener('pointerdown', go); addEventListener('keydown', go);
   });
-  SND.unlock();
-  noti.classList.remove('show'); noti.classList.add('out');
-  lock.classList.add('out');
-  await wait(300);
-  lock.remove(); noti.remove();
-  sndBtn.style.visibility = '';
-  term.classList.remove('hidden');
-  const art = document.createElement('pre'); art.className = 'art';
-  art.textContent = ENVELOPE[0].join('\n');
-  body.appendChild(art);
-  const h = line(body, 'gold', '> opening letter.txt ...');
-  await wait(350);
-  SND.open();
+  SND.unlock(); SND.open();
+  h.textContent = '> opening letter.txt ...';
   for (const f of ENVELOPE.slice(1)) { art.textContent = f.join('\n'); await wait(280); }
   await wait(400);
   box.classList.add('gone');
